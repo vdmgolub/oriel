@@ -68,8 +68,13 @@ func TestReviewColumnListsTheAgentsComments(t *testing.T) {
 	}
 	s.Until("the second opinion reading", func() bool { return s.Has("is reading the PR…") })
 	rv.Call(t, "finding", map[string]any{"severity": "medium", "category": "tests", "title": "No test for an empty bucket", "file": "bucket.go", "line": 2})
-	rv.Emit(agent.TurnEnd{})
 	s.Until("its finding folded into the agent's comment, tagged", func() bool {
-		return s.Has("agent + second opinion", "2 comments · 1 triaged", "Ask again", "From fake")
+		return s.Has("agent + second opinion", "2 comments · 1 triaged")
+	})
+	// One on lines of their own is a thread there, tagged as the second opinion's.
+	rv.Call(t, "finding", map[string]any{"severity": "critical", "category": "security", "title": "Keys are logged", "file": "doc.go", "line": 1})
+	rv.Emit(agent.TurnEnd{})
+	s.Until("its own finding a thread, tagged", func() bool {
+		return s.Has("SECURITY: CRITICAL", "second opinion", "Keys are logged", "doc.go:1", "3 comments · 1 triaged", "Ask again", "From fake")
 	})
 }

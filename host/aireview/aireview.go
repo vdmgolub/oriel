@@ -41,6 +41,8 @@ type Deps struct {
 	Pack func(name string) (agent.Pack, bool)
 	// Protected are the checkouts an agent of the session must never edit.
 	Protected func(se core.SessionState) []string
+	// Kinds says what a session's kind can do; nil for a host that knows none.
+	Kinds hostcore.Kinds
 	// SignedOut says a provider's login here has stopped working.
 	SignedOut func(provider string) bool
 }
@@ -53,8 +55,10 @@ func New(env hostcore.Env, st hostcore.State, deps Deps) *Reviews {
 // Wait waits for the reviews running to end, as they do once the host closes.
 func (x *Reviews) Wait() { x.runs.Wait() }
 
-// Settle ends the reviews a session had running when the last process ended.
+// Settle ends the reviews a session had running when the last process ended, and opens the threads its findings
+// lack.
 func (x *Reviews) Settle(se core.SessionState) {
+	defer x.openThreads(se.ID, se.Findings)
 	for _, rv := range se.AIReviews {
 		if rv.Running {
 			rv.Running, rv.Ended, rv.Error = false, x.env.Now().UTC(), "Oriel ended during the review"

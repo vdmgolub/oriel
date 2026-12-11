@@ -227,7 +227,7 @@ func (w *Host) parts() error {
 		Sandboxed: func() bool { return w.opts.Sandbox != nil && w.boxes.Config().Default != "host" }})
 	w.utility = utility.New(w.env, utility.Deps{Providers: w.opts.Providers, Exec: w.opts.Exec,
 		Tools: w.run.AppTools, SignedOut: w.run.SignedOut})
-	w.reviews = aireview.New(w.env, st, aireview.Deps{Providers: w.opts.Providers, Exec: w.opts.Exec,
+	w.reviews = aireview.New(w.env, st, aireview.Deps{Providers: w.opts.Providers, Exec: w.opts.Exec, Kinds: &w.kinds,
 		Pack: func(name string) (agent.Pack, bool) {
 			if w.opts.Packs == nil {
 				return agent.Pack{}, false

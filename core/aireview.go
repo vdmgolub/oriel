@@ -98,6 +98,11 @@ func (f Finding) Where() string {
 	return f.File
 }
 
+// Near says the finding is about the lines a is on: its file, within two lines of them.
+func (f Finding) Near(a Anchor) bool {
+	return a.File == f.File && f.Line >= a.Line-2 && f.Line <= max(a.EndLine, a.Line)+2
+}
+
 // LastAIReview is the session's latest AI review.
 func (s SessionState) LastAIReview() (AIReview, bool) {
 	if len(s.AIReviews) == 0 {

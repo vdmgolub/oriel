@@ -351,7 +351,7 @@ func itemTags(it reviewItem) []string {
 		tags = append(tags, "you")
 	case it.both():
 		tags = append(tags, "agent + second opinion")
-	case it.finding != "":
+	case it.finding != "" || it.second:
 		tags = append(tags, "second opinion")
 	}
 	switch {

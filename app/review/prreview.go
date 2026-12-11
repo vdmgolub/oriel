@@ -93,6 +93,7 @@ type reviewItem struct {
 	thread  core.ThreadID // the agent's or the user's thread; "" for a finding alone
 	finding string        // the AI review's finding, alone or found on the thread's line too
 	mine    bool
+	second  bool   // a thread the second opinion opened, for a finding of its own
 	sev     string // the reviewer's rating
 	cat     string // the finding's kind: security, correctness…
 	title   string
@@ -462,7 +463,7 @@ func reviewItems(se core.SessionState, d core.ReviewDraft) []reviewItem {
 		if c.Author != core.AuthorAgent && !t.Outgoing {
 			continue
 		}
-		it := reviewItem{id: string(t.ID), thread: t.ID, mine: t.Outgoing, sev: c.Severity, cat: c.Category, title: cmp.Or(t.Title, kit.FirstLine(c.Outgoing), kit.FirstLine(c.Body)),
+		it := reviewItem{id: string(t.ID), thread: t.ID, mine: t.Outgoing, second: t.Origin == core.OriginAIReview, sev: c.Severity, cat: c.Category, title: cmp.Or(t.Title, kit.FirstLine(c.Outgoing), kit.FirstLine(c.Body)),
 			body: c.Body, at: *t.Anchor, pick: d.Picks[string(t.ID)]}
 		if c.Outgoing != "" {
 			it.body, it.note = c.Outgoing, c.Body
@@ -480,7 +481,7 @@ func reviewItems(se core.SessionState, d core.ReviewDraft) []reviewItem {
 		if b := strings.TrimSpace(f.Body); b != "" {
 			body += "\n\n" + b
 		}
-		if i := slices.IndexFunc(out, func(it reviewItem) bool { return !it.mine && it.finding == "" && sameLines(it.at, f) }); i >= 0 {
+		if i := slices.IndexFunc(out, func(it reviewItem) bool { return !it.mine && !it.second && it.finding == "" && f.Near(it.at) }); i >= 0 {
 			it := &out[i]
 			it.finding = f.ID
 			if core.SeverityRank(f.Severity) < core.SeverityRank(it.sev) {
@@ -497,11 +498,6 @@ func reviewItems(se core.SessionState, d core.ReviewDraft) []reviewItem {
 			cmp.Compare(a.at.Line, b.at.Line))
 	})
 	return out
-}
-
-// sameLines says a finding is about the lines a thread is on: its file, within two lines of them.
-func sameLines(a core.Anchor, f core.Finding) bool {
-	return a.File == f.File && f.Line >= a.Line-2 && f.Line <= max(a.EndLine, a.Line)+2
 }
 
 // firstWords is a posted comment's first line of words, past its badges.

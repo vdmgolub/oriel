@@ -82,6 +82,7 @@ func (r *aiReviewRun) record(fs []core.Finding) bool {
 	if r.x.st.Emit(core.FindingsRecorded{Session: r.session, Findings: keep}) != nil {
 		return false
 	}
+	r.x.openThreads(r.session, keep)
 	r.mu.Lock()
 	r.found += len(keep)
 	r.mu.Unlock()

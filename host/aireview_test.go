@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -314,5 +315,89 @@ func TestCloseWaitsForAIReview(t *testing.T) {
 	r.open()
 	if l, _ := r.session(id).LastAIReview(); l.Running || l.Error != "Oriel stopped during the review" {
 		t.Errorf("the review after a restart: %+v", l)
+	}
+}
+
+// On a pull request's review, a second opinion's finding on a line arrives as an open thread there, as a rated agent
+// comment whose outgoing words are the finding's: it can be discussed and posted with no step between. A finding
+// with no line stays a finding.
+func TestAReviewsFindingOnALineIsAThread(t *testing.T) {
+	r, _, _, _, id := reviewSessionScene(t, "")
+	if _, err := r.w.reviews.AIReview(context.Background(), hostapi.AIReviewReq{Session: id, Provider: "fake"}); err != nil {
+		t.Fatal(err)
+	}
+	rv := reviewer(t, r.fake)
+	rv.Call(t, "finding", map[string]any{"severity": "high", "category": "correctness", "title": "Round drops the half",
+		"body": "Round() returns nothing for 2.5.", "file": "round.go", "line": 3})
+	rv.Call(t, "finding", map[string]any{"severity": "low", "category": "docs", "title": "No changelog entry"})
+	rv.Emit(agent.TurnEnd{})
+	se := r.eventually(id, "both findings", func(se core.SessionState) bool { return len(se.Findings) == 2 })
+	i := slices.IndexFunc(se.Findings, func(f core.Finding) bool { return f.Line == 3 })
+	f := se.Findings[i]
+	th, ok := se.Thread(f.Thread)
+	if !ok {
+		t.Fatalf("the finding on a line has no thread: %+v", f)
+	}
+	c := th.Comments[0]
+	if !th.Open() || th.Origin != core.OriginAIReview || th.Anchor == nil || th.Anchor.File != "round.go" || th.Anchor.Line != 3 || th.Anchor.Project != f.Project {
+		t.Errorf("thread: %+v", th)
+	}
+	if c.Author != core.AuthorAgent || c.Severity != "high" || c.Category != "correctness" || c.Outgoing != "**Round drops the half**\n\nRound() returns nothing for 2.5." ||
+		!strings.Contains(c.Body, "Round drops the half") {
+		t.Errorf("its comment: %+v", c)
+	}
+	if g := se.Findings[1-i]; g.Thread != "" {
+		t.Errorf("a finding with no line got a thread: %+v", g)
+	}
+	if n := len(slices.DeleteFunc(slices.Clone(se.Threads), func(t core.Thread) bool { return t.Origin != core.OriginAIReview })); n != 1 {
+		t.Errorf("the review's threads: %d, want 1: %+v", n, se.Threads)
+	}
+}
+
+// A second opinion's finding within two lines of the review agent's own comment gets no thread of its own: the review
+// folds it into that comment.
+func TestAReviewsFindingByTheAgentsCommentFoldsIntoIt(t *testing.T) {
+	r, _, _, _, id := reviewSessionScene(t, "fake")
+	a := r.fake.WaitStarted(t)
+	a.Call(t, "comment", map[string]any{"file": "round.go", "line": 3, "severity": "high", "category": "correctness",
+		"body": "Round has no body.", "outgoing": "Round does nothing."})
+	if _, err := r.w.reviews.AIReview(context.Background(), hostapi.AIReviewReq{Session: id, Provider: "fake"}); err != nil {
+		t.Fatal(err)
+	}
+	rv := reviewer(t, r.fake)
+	rv.Call(t, "finding", map[string]any{"severity": "medium", "category": "tests", "title": "No test for Round", "file": "round.go", "line": 2})
+	rv.Call(t, "finding", map[string]any{"severity": "low", "category": "docs", "title": "Round has no doc comment", "file": "round.go", "line": 9})
+	rv.Emit(agent.TurnEnd{})
+	se := r.eventually(id, "both findings", func(se core.SessionState) bool { return len(se.Findings) == 2 })
+	for _, f := range se.Findings {
+		if near := f.Line == 2; near == (f.Thread != "") {
+			t.Errorf("finding on line %d: thread %q", f.Line, f.Thread)
+		}
+	}
+}
+
+// A finding on a line that a review recorded with no thread, before findings were threads, gets its thread when the
+// host next starts; one set aside doesn't.
+func TestAnOldFindingGetsItsThreadOnStart(t *testing.T) {
+	r, _, _, _, id := reviewSessionScene(t, "")
+	p, _ := r.session(id).Primary()
+	rv := core.AIReview{ID: "rv1", Provider: "codex", Model: "gpt"}
+	if err := r.w.store.Apply(core.AIReviewChanged{Session: id, Review: rv}); err != nil {
+		t.Fatal(err)
+	}
+	old := []core.Finding{{ID: "f1", Review: "rv1", Severity: "high", Category: "correctness", Title: "Round drops the half", Project: p.Name, File: "round.go", Line: 3},
+		{ID: "f2", Review: "rv1", Severity: "low", Title: "Set aside", Project: p.Name, File: "round.go", Line: 1, Dismissed: true}}
+	if err := r.w.store.Apply(core.FindingsRecorded{Session: id, Findings: old}); err != nil {
+		t.Fatal(err)
+	}
+	r.restart()
+	se := r.session(id)
+	f1, _ := se.Finding("f1")
+	th, ok := se.Thread(f1.Thread)
+	if !ok || th.Anchor == nil || th.Anchor.Line != 3 || th.Comments[0].Name != "codex" || th.Comments[0].Severity != "high" {
+		t.Errorf("the old finding's thread: %+v (finding %+v)", th, f1)
+	}
+	if f2, _ := se.Finding("f2"); f2.Thread != "" {
+		t.Errorf("a finding set aside got a thread: %+v", f2)
 	}
 }

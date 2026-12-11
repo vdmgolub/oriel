@@ -142,9 +142,10 @@ many you've triaged, and the chips how many there are at each severity.
 
 **Second opinion**, at its foot, asks another agent to read the PR (**Get a second opinion**, `review.ai.run`). It
 changes nothing, and its findings join the list, tagged *second opinion*, or fold into the agent's comment on the
-same lines. It comes from another signed-in provider than the session agent's (`review.ai.provider`), so it isn't
-the same model reading the same code twice; **Ask again** reads what changed since. Nothing starts it on its own
-([Second opinion](files/ai-review)).
+same lines. A finding on a line of its own opens a thread there, as the agent's comments do: reply on it to discuss
+it, and a reply with new words for the author makes those the words the review posts. It comes from another signed-in
+provider than the session agent's (`review.ai.provider`), so it isn't the same model reading the same code twice;
+**Ask again** reads what changed since. Nothing starts it on its own ([Second opinion](files/ai-review)).
 
 ### Triage {#triage}
 
